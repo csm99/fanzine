@@ -12,8 +12,8 @@
        1. VARIABLES, RESET Y FONDO DE ESTUDIO OSCURO
        ========================================================================== */
     :root {
-      --W: 220px;
-      --H: 310px;
+      --W: 440px;
+      --H: 620px;
 
       --paper: #f4efe4;
       --paper-back: #eae3d2;
@@ -69,7 +69,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      perspective: 1800px;
+      perspective: 3600px;
       perspective-origin: 50% 48%;
       cursor: grab;
     }
@@ -166,15 +166,15 @@
       backface-visibility: hidden;
       -webkit-backface-visibility: hidden;
       background-color: var(--paper);
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.32);
     }
 
     .face-front {
-      transform: rotateY(0deg) translateZ(0.2px);
+      transform: rotateY(0deg) translateZ(0.4px);
     }
 
     .face-back {
-      transform: rotateY(180deg) translateZ(0.2px);
+      transform: rotateY(180deg) translateZ(0.4px);
     }
 
     /* Dorso del papel en la hoja desplegada */
@@ -185,7 +185,7 @@
       border: 1px dashed rgba(22, 22, 26, 0.16);
     }
 
-    /* Quitar borde punteado cuando se carga la imagen trasera contraportada.jpg */
+    /* Quitar borde punteado cuando se carga la imagen trasera cartel.png */
     .sheet-paper-back.has-back-image,
     .sheet-paper-back .page-surface {
       border: none;
@@ -233,14 +233,52 @@
       width: 100%;
       height: 100%;
       background-color: var(--paper);
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
       overflow: hidden;
       border: 1px solid rgba(22, 22, 26, 0.14);
     }
 
-    /* Aviso discreto de respaldo si fanzine.jpg no está en la misma carpeta */
+    .page-crop {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .page-crop.is-flipped {
+      transform: rotate(180deg);
+    }
+
+    .master-sheet-pos {
+      position: absolute;
+      width: calc(var(--W) * 4);
+      height: calc(var(--H) * 2);
+      pointer-events: none;
+    }
+
+    .master-sheet-img {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: block;
+      object-fit: fill;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .master-sheet-img.is-horizontal {
+      width: calc(var(--W) * 4);
+      height: calc(var(--H) * 2);
+    }
+
+    .master-sheet-img.is-vertical {
+      width: calc(var(--H) * 2);
+      height: calc(var(--W) * 4);
+      transform-origin: 0 0;
+      transform: translateY(calc(var(--H) * 2)) rotate(-90deg);
+    }
+
+    /* Aviso discreto de respaldo si fanzine.png no está en la misma carpeta */
     #upload-fallback {
       position: fixed;
       inset: 0;
@@ -248,7 +286,7 @@
       display: none;
       align-items: center;
       justify-content: center;
-      background: rgba(9, 9, 11, 0.72);
+      background: rgba(9, 9, 11, 0.78);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
       padding: 20px;
@@ -454,10 +492,10 @@
     </div>
   </main>
 
-  <!-- Respaldo discreto si fanzine.jpg no se encuentra en la carpeta local -->
+  <!-- Respaldo discreto si fanzine.png no se encuentra en la misma carpeta -->
   <div id="upload-fallback" role="dialog" aria-modal="true" aria-label="Seleccionar imagen del fanzine">
     <div class="fallback-card">
-      <p>No se encontró <strong>fanzine.jpg</strong> en esta carpeta. Selecciona la imagen desde tu dispositivo para cargar las 8 páginas:</p>
+      <p>No se encontró <strong>fanzine.png</strong> en esta carpeta. Selecciona la imagen desde tu dispositivo para cargar las 8 páginas:</p>
       <label class="btn btn-primary" for="fallback-file-input">Cargar imagen</label>
       <input id="fallback-file-input" type="file" accept="image/*" style="display: none;" />
     </div>
@@ -472,167 +510,92 @@
 
   <script>
     /* ==========================================================================
-       1. CARGA, ROTACIÓN (-90°) Y RECORTE DINÁMICO DE fanzine.jpg EN 8 PÁGINAS
+       1. CARGA Y RECORTE DIRECTO (SIN CANVAS) DE fanzine.png Y cartel.png
+       Funciona tanto en servidor como en local (file://) a resolución nativa
        ========================================================================== */
     const uploadFallback = document.getElementById('upload-fallback');
     const fallbackFileInput = document.getElementById('fallback-file-input');
 
-    /**
-     * Toma la imagen vertical fanzine.jpg (2 cols x 4 filas), la rota -90°
-     * para obtener la hoja maestra horizontal (4 cols x 2 filas) y recorta
-     * las 8 páginas exactas en orden de lectura (1..8), enderezando la fila superior.
-     */
-    function processFanzineImage(img) {
-      // 1. Crear hoja maestra horizontal rotada 90° en sentido antihorario (-90deg)
-      const masterCanvas = document.createElement('canvas');
-      masterCanvas.width = img.naturalHeight || img.height;
-      masterCanvas.height = img.naturalWidth || img.width;
-      const mCtx = masterCanvas.getContext('2d');
+    // Mapeo exacto: número de página (1..8) -> posición en la hoja horizontal (col 0..3, row 0..1)
+    const PAGE_MAP = {
+      1: { col: 3, row: 1, flip180: false }, // Portada: CINE — NOVIEMBRE 2026
+      2: { col: 3, row: 0, flip180: true  }, // Pág 2: Восхождение
+      3: { col: 2, row: 0, flip180: true  }, // Pág 3: Höstsonaten
+      4: { col: 1, row: 0, flip180: true  }, // Pág 4: La Haine (cartel)
+      5: { col: 0, row: 0, flip180: true  }, // Pág 5: Beau is Afraid
+      6: { col: 0, row: 1, flip180: false }, // Pág 6: Sinopsis La Haine
+      7: { col: 1, row: 1, flip180: false }, // Pág 7: Vinz apuntando
+      8: { col: 2, row: 1, flip180: false }  // Contraportada: EL ODIO (1995)
+    };
 
-      mCtx.save();
-      mCtx.translate(0, masterCanvas.height);
-      mCtx.rotate(-Math.PI / 2);
-      mCtx.drawImage(img, 0, 0);
-      mCtx.restore();
+    function mountSheetSlice(container, src, col, row, isVertical, flip180, altText) {
+      const shade = container.querySelector('.page-shade');
+      let surface = container.querySelector('.page-surface');
+      if (!surface) {
+        surface = document.createElement('div');
+        surface.className = 'page-surface';
+        container.insertBefore(surface, shade || null);
+      }
 
-      const cellW = masterCanvas.width / 4;
-      const cellH = masterCanvas.height / 2;
+      surface.innerHTML = '';
 
-      // Mapeo exacto: número de página (1..8) -> posición en la hoja horizontal (col 0..3, row 0..1)
-      // Fila superior (row 0) viene invertida 180° en la hoja maestra; la enderezamos al recortar.
-      // En la hoja desplegada (.panel-top), CSS ya aplica rotate(180deg) para mostrarla invertida.
-      const pageMap = {
-        1: { col: 3, row: 1, flip180: false }, // Portada: CINE — NOVIEMBRE 2026
-        2: { col: 3, row: 0, flip180: true  }, // Pág 2: Восхождение
-        3: { col: 2, row: 0, flip180: true  }, // Pág 3: Höstsonaten
-        4: { col: 1, row: 0, flip180: true  }, // Pág 4: La Haine (cartel)
-        5: { col: 0, row: 0, flip180: true  }, // Pág 5: Beau is Afraid
-        6: { col: 0, row: 1, flip180: false }, // Pág 6: Sinopsis La Haine
-        7: { col: 1, row: 1, flip180: false }, // Pág 7: Vinz apuntando
-        8: { col: 2, row: 1, flip180: false }  // Contraportada: EL ODIO (1995)
-      };
+      const crop = document.createElement('div');
+      crop.className = flip180 ? 'page-crop is-flipped' : 'page-crop';
 
-      const pageCanvas = document.createElement('canvas');
-      pageCanvas.width = Math.round(cellW);
-      pageCanvas.height = Math.round(cellH);
-      const pCtx = pageCanvas.getContext('2d');
+      const pos = document.createElement('div');
+      pos.className = 'master-sheet-pos';
+      pos.style.left = `calc(var(--W) * ${-col})`;
+      pos.style.top = `calc(var(--H) * ${-row})`;
 
-      const pageUrls = {};
+      const imgEl = document.createElement('img');
+      imgEl.className = `master-sheet-img ${isVertical ? 'is-vertical' : 'is-horizontal'}`;
+      imgEl.src = src;
+      imgEl.alt = altText;
+      imgEl.draggable = false;
 
-      Object.keys(pageMap).forEach((pageNum) => {
-        const { col, row, flip180 } = pageMap[pageNum];
-        pCtx.save();
-        pCtx.clearRect(0, 0, pageCanvas.width, pageCanvas.height);
-        if (flip180) {
-          pCtx.translate(pageCanvas.width, pageCanvas.height);
-          pCtx.rotate(Math.PI);
-        }
-        pCtx.drawImage(
-          masterCanvas,
-          col * cellW, row * cellH, cellW, cellH,
-          0, 0, pageCanvas.width, pageCanvas.height
-        );
-        pCtx.restore();
-        pageUrls[pageNum] = pageCanvas.toDataURL('image/jpeg', 0.92);
-      });
-
-      applyPagesToDOM(pageUrls);
-      uploadFallback.style.display = 'none';
-    }
-
-    function applyPagesToDOM(pageUrls) {
-      document.querySelectorAll('[data-page]').forEach((container) => {
-        const num = container.getAttribute('data-page');
-        const shade = container.querySelector('.page-shade');
-        let surface = container.querySelector('.page-surface');
-        if (!surface) {
-          surface = document.createElement('div');
-          surface.className = 'page-surface';
-          container.insertBefore(surface, shade || null);
-        }
-        if (pageUrls[num]) {
-          surface.style.backgroundImage = `url("${pageUrls[num]}")`;
-        }
-      });
+      pos.appendChild(imgEl);
+      crop.appendChild(pos);
+      surface.appendChild(crop);
     }
 
     function loadFanzineSource(src) {
       const img = new Image();
-      img.onload = () => processFanzineImage(img);
+      img.onload = () => {
+        const naturalW = img.naturalWidth || img.width;
+        const naturalH = img.naturalHeight || img.height;
+        const isVertical = naturalH > naturalW;
+
+        document.querySelectorAll('[data-page]').forEach((container) => {
+          const num = container.getAttribute('data-page');
+          const cfg = PAGE_MAP[num];
+          if (!cfg) return;
+          mountSheetSlice(container, src, cfg.col, cfg.row, isVertical, cfg.flip180, `Página ${num}`);
+        });
+
+        uploadFallback.style.display = 'none';
+      };
       img.onerror = () => {
         uploadFallback.style.display = 'flex';
       };
       img.src = src;
     }
 
-    /**
-     * Carga y recorta la imagen trasera (contraportada.jpg) en una cuadrícula 4x2
-     * para cubrir el reverso completo de la hoja desplegada.
-     * Si la imagen viene en vertical (alto > ancho), se rota automáticamente -90°.
-     */
-    function processBackImage(img) {
-      const naturalW = img.naturalWidth || img.width;
-      const naturalH = img.naturalHeight || img.height;
-      const isVertical = naturalH > naturalW;
-
-      const masterCanvas = document.createElement('canvas');
-      masterCanvas.width = isVertical ? naturalH : naturalW;
-      masterCanvas.height = isVertical ? naturalW : naturalH;
-      const mCtx = masterCanvas.getContext('2d');
-
-      mCtx.save();
-      if (isVertical) {
-        mCtx.translate(0, masterCanvas.height);
-        mCtx.rotate(-Math.PI / 2);
-      }
-      mCtx.drawImage(img, 0, 0);
-      mCtx.restore();
-
-      const cellW = masterCanvas.width / 4;
-      const cellH = masterCanvas.height / 2;
-
-      const tileCanvas = document.createElement('canvas');
-      tileCanvas.width = Math.round(cellW);
-      tileCanvas.height = Math.round(cellH);
-      const tCtx = tileCanvas.getContext('2d');
-
-      const backUrls = {};
-      for (let row = 0; row < 2; row++) {
-        for (let col = 0; col < 4; col++) {
-          tCtx.clearRect(0, 0, tileCanvas.width, tileCanvas.height);
-          tCtx.drawImage(
-            masterCanvas,
-            col * cellW, row * cellH, cellW, cellH,
-            0, 0, tileCanvas.width, tileCanvas.height
-          );
-          backUrls[`${col}-${row}`] = tileCanvas.toDataURL('image/jpeg', 0.92);
-        }
-      }
-
-      applyBackToDOM(backUrls);
-    }
-
-    function applyBackToDOM(backUrls) {
-      document.querySelectorAll('[data-back-cell]').forEach((container) => {
-        const key = container.getAttribute('data-back-cell');
-        if (!backUrls[key]) return;
-        const shade = container.querySelector('.page-shade');
-        let surface = container.querySelector('.page-surface');
-        if (!surface) {
-          surface = document.createElement('div');
-          surface.className = 'page-surface';
-          container.insertBefore(surface, shade || null);
-        }
-        surface.style.backgroundImage = `url("${backUrls[key]}")`;
-        container.classList.add('has-back-image');
-      });
-    }
-
     function loadBackSource(src) {
       const img = new Image();
-      img.onload = () => processBackImage(img);
+      img.onload = () => {
+        const naturalW = img.naturalWidth || img.width;
+        const naturalH = img.naturalHeight || img.height;
+        const isVertical = naturalH > naturalW;
+
+        document.querySelectorAll('[data-back-cell]').forEach((container) => {
+          const key = container.getAttribute('data-back-cell');
+          const [col, row] = key.split('-').map(Number);
+          mountSheetSlice(container, src, col, row, isVertical, false, '');
+          container.classList.add('has-back-image');
+        });
+      };
       img.onerror = () => {
-        // Si contraportada.jpg aún no está presente, se mantiene el reverso de papel por defecto
+        // Si cartel.png aún no está presente, se mantiene el reverso de papel por defecto
       };
       img.src = src;
     }
@@ -640,9 +603,8 @@
     fallbackFileInput.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => loadFanzineSource(ev.target.result);
-      reader.readAsDataURL(file);
+      const objectUrl = URL.createObjectURL(file);
+      loadFanzineSource(objectUrl);
     });
 
     /* ==========================================================================
@@ -678,8 +640,8 @@
 
     // Estado maestro de la aplicación y animaciones
     const state = {
-      W: 220,
-      H: 310,
+      W: 440,
+      H: 620,
       isFolded: false,
       isTransitioning: false,
       currentSpread: 0,
@@ -698,19 +660,19 @@
       ],
 
       // Centrado suave del cuadernillo
-      bookOffsetX: -110,
+      bookOffsetX: -220,
       bookOffsetTween: null,
 
-      // Cámara interactiva + tween suave
+      // Cámara interactiva + tween suave (escala compensada 0.5x para supermuestreo 2x)
       rotX: 16,
       rotY: -12,
       rotZ: 0,
       velX: 0,
       velY: 0,
       velZ: 0,
-      zoom: 0.88,
-      defaultSheetZoom: 0.88,
-      defaultBookZoom: 1.24,
+      zoom: 0.44,
+      defaultSheetZoom: 0.44,
+      defaultBookZoom: 0.62,
       camTween: null,
       animStartTime: 0,
 
@@ -729,27 +691,27 @@
     };
 
     /* ==========================================================================
-       3. DIMENSIONES RESPONSIVE (EMPALME AL PÍXEL ENTRE HOJA Y CUADERNILLO)
+       3. DIMENSIONES RESPONSIVE (SUPERMUESTREO 2x PARA TEXTURAS NÍTIDAS EN 3D)
        ========================================================================== */
     function updateResponsiveMetrics() {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
 
       if (vw < 480) {
-        state.W = 136;
-        state.H = 192;
-        state.defaultSheetZoom = Math.min(0.72, (vw * 0.9) / (state.W * 4));
-        state.defaultBookZoom = 1.12;
+        state.W = 272;
+        state.H = 384;
+        state.defaultSheetZoom = Math.min(0.36, (vw * 0.9) / (state.W * 4));
+        state.defaultBookZoom = 0.56;
       } else if (vw < 860) {
-        state.W = 172;
-        state.H = 242;
-        state.defaultSheetZoom = Math.min(0.84, (vw * 0.88) / (state.W * 4));
-        state.defaultBookZoom = 1.18;
+        state.W = 344;
+        state.H = 484;
+        state.defaultSheetZoom = Math.min(0.42, (vw * 0.88) / (state.W * 4));
+        state.defaultBookZoom = 0.59;
       } else {
-        state.W = 220;
-        state.H = 310;
-        state.defaultSheetZoom = Math.min(0.92, (vw * 0.84) / (state.W * 4), (vh * 0.74) / (state.H * 2));
-        state.defaultBookZoom = 1.24;
+        state.W = 440;
+        state.H = 620;
+        state.defaultSheetZoom = Math.min(0.46, (vw * 0.84) / (state.W * 4), (vh * 0.74) / (state.H * 2));
+        state.defaultBookZoom = 0.62;
       }
 
       document.documentElement.style.setProperty('--W', `${state.W}px`);
@@ -940,25 +902,25 @@
 
       // Centrado exacto con col-3 (Portada) como ancla en x = 3W:
       // En p=0: hoja 4W x 2H centrada => offsetX = -2W, offsetY = 0
-      // En p=1: col-3 (Portada) centrada => offsetX = -3.5W, offsetY = -0.5H, offsetZ = 4.5px (empalme exacto con leaf-0)
+      // En p=1: col-3 (Portada) centrada => offsetX = -3.5W, offsetY = -0.5H, offsetZ = 9px (empalme exacto con leaf-0)
       const offsetX = lerp(-state.W * 2, -state.W * 3.5, p2);
       const offsetY = lerp(0, -state.H * 0.5, p1);
-      const offsetZ = lerp(0, 4.5, p2);
+      const offsetZ = lerp(0, 9.0, p2);
       sheetPivot.style.transform = `translate3d(${offsetX.toFixed(2)}px, ${offsetY.toFixed(2)}px, ${offsetZ.toFixed(2)}px)`;
 
       // Fila superior: rotateX exacto (0° -> +180°) para plegar paralela hacia atrás sin inclinación en cuña
       const topAngle = 180 * p1;
       const topShadeOpacity = Math.sin(p1 * Math.PI) * 0.35;
       topPanels.forEach((panel) => {
-        panel.style.transform = `translateZ(${(-0.8 * p1).toFixed(2)}px) rotateX(${topAngle.toFixed(2)}deg)`;
+        panel.style.transform = `translateZ(${(-1.6 * p1).toFixed(2)}px) rotateX(${topAngle.toFixed(2)}deg)`;
         const shade = panel.querySelector('.face-front .page-shade');
         if (shade) shade.style.opacity = topShadeOpacity.toFixed(3);
       });
 
       // Bisagras verticales en acordeón exacto (±180°) con separación Z estricta detrás de la portada
-      hinge2.style.transform = `translateZ(${(-2.6 * pH2).toFixed(2)}px) rotateY(${(-180 * pH2).toFixed(2)}deg)`;
-      hinge1.style.transform = `translateZ(${(1.0 * pH1).toFixed(2)}px) rotateY(${(180 * pH1).toFixed(2)}deg)`;
-      hinge0.style.transform = `translateZ(${(-2.6 * pH0).toFixed(2)}px) rotateY(${(-180 * pH0).toFixed(2)}deg)`;
+      hinge2.style.transform = `translateZ(${(-5.2 * pH2).toFixed(2)}px) rotateY(${(-180 * pH2).toFixed(2)}deg)`;
+      hinge1.style.transform = `translateZ(${(2.0 * pH1).toFixed(2)}px) rotateY(${(180 * pH1).toFixed(2)}deg)`;
+      hinge0.style.transform = `translateZ(${(-5.2 * pH0).toFixed(2)}px) rotateY(${(-180 * pH0).toFixed(2)}deg)`;
 
       // Sombreado dinámico en las columnas durante el acordeón
       const h2Shade = hinge2.querySelector(':scope > .panel-bottom .face-front .page-shade');
@@ -977,9 +939,9 @@
         const p = Math.abs(angle) / 180; // 0 (derecha) -> 1 (izquierda)
 
         // Profundidad Z dinámica con arco de elevación para cero atravesamientos
-        const zRight = (3 - i) * 1.5;
-        const zLeft = i * 1.5;
-        const z = zRight * (1 - p) + zLeft * p + Math.sin(p * Math.PI) * 8;
+        const zRight = (3 - i) * 3.0;
+        const zLeft = i * 3.0;
+        const z = zRight * (1 - p) + zLeft * p + Math.sin(p * Math.PI) * 16;
 
         const leafEl = leaves[i];
         leafEl.style.transform = `translate3d(0, 0, ${z.toFixed(2)}px) rotateY(${angle.toFixed(2)}deg)`;
@@ -1154,8 +1116,8 @@
         const angle = getPinchAngle();
 
         if (dist && state.lastPinchDist) {
-          const deltaZoom = (dist - state.lastPinchDist) * 0.0038;
-          state.zoom = Math.max(0.45, Math.min(2.2, state.zoom + deltaZoom));
+          const deltaZoom = (dist - state.lastPinchDist) * 0.0019;
+          state.zoom = Math.max(0.22, Math.min(1.5, state.zoom + deltaZoom));
         }
 
         if (angle !== null && state.lastPinchAngle !== null) {
@@ -1266,8 +1228,8 @@
     viewport.addEventListener('wheel', (e) => {
       e.preventDefault();
       state.camTween = null;
-      const delta = -Math.sign(e.deltaY) * 0.08;
-      state.zoom = Math.max(0.45, Math.min(2.2, state.zoom + delta));
+      const delta = -Math.sign(e.deltaY) * 0.04;
+      state.zoom = Math.max(0.22, Math.min(1.5, state.zoom + delta));
     }, { passive: false });
 
     // Botones de la barra inferior
@@ -1287,8 +1249,8 @@
        10. INICIALIZACIÓN
        ========================================================================== */
     function init() {
-      loadFanzineSource('fanzine.jpg');
-      loadBackSource('contraportada.jpg');
+      loadFanzineSource('fanzine.png');
+      loadBackSource('cartel.png');
       updateResponsiveMetrics();
       state.zoom = state.defaultSheetZoom;
       state.animStartTime = performance.now();
